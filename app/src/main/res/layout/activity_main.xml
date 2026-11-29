@@ -24,100 +24,87 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:text="拖动滑块设定实弹空弹的数量"
-        android:textSize="16sp"
+        android:text="点击格子设定实弹与空弹的数量（总数不超过 10）"
+        android:textSize="15sp"
         android:textColor="#757575" />
 
-    <!-- 弹药可视化格子：8 个竖长方形，横向排列，代码动态涂色 -->
+    <!-- 两侧标题：左红（实弹）右蓝（空弹），颜色统一取自 colors.xml -->
     <LinearLayout
-        android:id="@+id/config_grid"
         android:layout_width="match_parent"
-        android:layout_height="96dp"
-        android:layout_marginTop="14dp"
-        android:orientation="horizontal"
-        android:gravity="center"
-        android:baselineAligned="false" />
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="horizontal">
 
-    <!-- 滑块区：占满中间剩余空间 -->
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="实弹"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:textColor="@color/live_bg" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="空弹"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:textColor="@color/empty_bg" />
+    </LinearLayout>
+
+    <!--
+        两列格子区（代码动态生成）：
+        每列 11 格（0~10），从下往上数。
+        左列 = 实弹红色，右列 = 空弹蓝色。
+    -->
     <LinearLayout
+        android:id="@+id/picker_columns"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="vertical"
-        android:gravity="center_vertical">
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal"
+        android:baselineAligned="false" />
 
-        <!-- 实弹 -->
-        <LinearLayout
-            android:layout_width="match_parent"
+    <!-- 当前数量显示 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tv_live_frac"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="实弹 0"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="@color/live_bg" />
 
-            <TextView
-                android:layout_width="52dp"
-                android:layout_height="wrap_content"
-                android:text="实弹"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="#D11F23" />
-
-            <SeekBar
-                android:id="@+id/seekbar_live"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="8" />
-
-            <TextView
-                android:id="@+id/tv_live_frac"
-                android:layout_width="60dp"
-                android:layout_height="wrap_content"
-                android:gravity="end"
-                android:text="0/8"
-                android:textSize="17sp"
-                android:textStyle="bold"
-                android:textColor="#212121" />
-        </LinearLayout>
-
-        <!-- 空弹 -->
-        <LinearLayout
-            android:layout_width="match_parent"
+        <TextView
+            android:id="@+id/tv_empty_frac"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:layout_width="52dp"
-                android:layout_height="wrap_content"
-                android:text="空弹"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="#084E83" />
-
-            <SeekBar
-                android:id="@+id/seekbar_empty"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="8" />
-
-            <TextView
-                android:id="@+id/tv_empty_frac"
-                android:layout_width="60dp"
-                android:layout_height="wrap_content"
-                android:gravity="end"
-                android:text="0/8"
-                android:textSize="17sp"
-                android:textStyle="bold"
-                android:textColor="#212121" />
-        </LinearLayout>
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="空弹 0"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="@color/empty_bg" />
     </LinearLayout>
 
     <Button
         android:id="@+id/btn_confirm"
         android:layout_width="match_parent"
         android:layout_height="52dp"
+        android:layout_marginTop="10dp"
         android:text="确认装填"
         android:textSize="18sp"
         android:textStyle="bold"

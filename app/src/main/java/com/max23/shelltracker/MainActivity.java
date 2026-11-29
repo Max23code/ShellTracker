@@ -8,12 +8,11 @@ import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import java.util.Stack;
+
 
 public class MainActivity extends AppCompatActivity {
 
@@ -22,7 +21,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int STATE_EMPTY = 1;   // 空弹（蓝色）
     private static final int STATE_LIVE = 2;    // 实弹（红色）
 
-    private static final int MAX_ROUNDS = 8;    // 实弹 + 空弹 合计上限
+    private static final int MAX_ROUNDS = 10;   // 实弹 + 空弹 合计上限（游戏真实设定）
 
     // 颜色常量（统一配色：蓝 #084E83，红 #D11F23）
     private static final int COLOR_LIVE = 0xFFD11F23;       // 实弹红
@@ -34,10 +33,19 @@ public class MainActivity extends AppCompatActivity {
     private static final int COLOR_PROB_LOW = 0xFF2E7D32;   // 概率 < 50% 绿
     private static final int COLOR_NUMBER = 0xFF9E9E9E;     // 格子编号灰
     private static final int COLOR_NUMBER_CURRENT = 0xFFF57F17; // 黄框格子编号
+    private static final int COLOR_DISABLED_TEXT = 0xFFBDBDBD; // 不可点格子的文字灰
+    private static final int COLOR_DISABLED_LINE = 0xFFE0E0E0; // 不可点格子的描边浅灰
 
     // ===== 第一层：装填配置页 =====
-    private LinearLayout configGrid;
-    private SeekBar seekbarLive, seekbarEmpty;
+    /** 两列格子的容器（左=实弹红，右=空弹蓝） */
+    private LinearLayout pickerColumns;
+    /** 左列（实弹）11 个格子，下标 0..10，对应数量 0..10 */
+    private final java.util.List<TextView> liveCells = new java.util.ArrayList<>();
+    /** 右列（空弹）11 个格子，下标 0..10，对应数量 0..10 */
+    private final java.util.List<TextView> emptyCells = new java.util.ArrayList<>();
+    /** 当前已选的实弹 / 空弹数量（-1 表示尚未选择该列） */
+    private int pickedLive = -1;
+    private int pickedEmpty = -1;
     private TextView tvLiveFrac, tvEmptyFrac;
     private Button btnConfirm;
 
@@ -50,11 +58,21 @@ public class MainActivity extends AppCompatActivity {
     private int totalLive = 0;    // 实弹总数
     private int totalEmpty = 0;   // 空弹总数
     private int shellCount = 0;   // 本轮弹位数 = totalLive + totalEmpty
-    private int[] cellStates;     // 每个格子的状态
-    private int pointer = 0;      // 黄框所在格子下标，等于 shellCount 表示全部已确定
-    private Stack<int[]> historyStack; // 撤销栈，存 [index, oldState, oldPointer]
+    private int[] cellStates;     // 每个格子的类型：UNKNOWN / EMPTY / LIVE
+    /**
+     * 每个格子是否已「确认击发」（100% 不透明度）。
+     * 仅在 cellStates[i] != STATE_UNKNOWN 时有意义：
+     *   false = 50% 半透明（预填 / 待确认）
+     *   true  = 100% 实心（已确认，锁死）
+     */
+    private boolean[] cellConfirmed;
+    /** 指针所在格子下标（始终指向第一个未确认的格子；等于 shellCount 表示全部确定） */
+    private int pointer = 0;
+    // 撤销栈（手写，避开泛型）：
+    // 每条记录 = [index, oldState, oldConfirmed(0/1), oldPointer]
+    private int[][] undoLog = new int[0][];
+    private int undoTop = 0;   // 栈内元素个数
 
-    private boolean seekGuard = false;   // 防止 setMax/setProgress 触发递归回调
     private boolean onConfigPage = true; // 当前所在页面
 
     @Override
@@ -63,6 +81,21 @@ public class MainActivity extends AppCompatActivity {
         if (getSupportActionBar() != null) {
             getSupportActionBar().hide();
         }
+        // targetSdk 33+ 起 Activity.onBackPressed() 已废弃，
+        // 统一走 OnBackPressedDispatcher（AppCompat 1.6+ 内置支持）。
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (!onConfigPage) {
+                    // 状态页：彻底吞掉返回（物理键与侧滑手势都走这里），
+                    // 唯一出口是点「重新装弹」按钮
+                    return;
+                }
+                // 已在配置页：交回系统默认行为（退出）
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+            }
+        });
         showConfigPage();
     }
 
@@ -72,143 +105,182 @@ public class MainActivity extends AppCompatActivity {
         onConfigPage = true;
         setContentView(R.layout.activity_main);
 
-        configGrid = findViewById(R.id.config_grid);
-        seekbarLive = findViewById(R.id.seekbar_live);
-        seekbarEmpty = findViewById(R.id.seekbar_empty);
+        pickerColumns = findViewById(R.id.picker_columns);
         tvLiveFrac = findViewById(R.id.tv_live_frac);
         tvEmptyFrac = findViewById(R.id.tv_empty_frac);
         btnConfirm = findViewById(R.id.btn_confirm);
 
-        // 重新装填回到本页时回到 0/8 初始状态
+        // 重新装填回到本页时重置所有状态
         totalLive = 0;
         totalEmpty = 0;
         shellCount = 0;
         cellStates = null;
-        historyStack = null;
+        undoLog = new int[0][];
+        undoTop = 0;
         pointer = 0;
+        pickedLive = -1;
+        pickedEmpty = -1;
 
-        seekGuard = true;
-        try {
-            seekbarLive.setMax(MAX_ROUNDS);
-            seekbarEmpty.setMax(MAX_ROUNDS);
-            seekbarLive.setProgress(0);
-            seekbarEmpty.setProgress(0);
-        } finally {
-            seekGuard = false;
-        }
-
-        buildConfigGrid();
-        setupConfigListeners();
+        buildPickerColumns();
+        btnConfirm.setOnClickListener(v -> confirmLoad());
         refreshConfigPage();
     }
 
-    /** 8 个竖长方形预览格，横向排列 */
-    private void buildConfigGrid() {
-        configGrid.removeAllViews();
-        for (int i = 0; i < MAX_ROUNDS; i++) {
+    /**
+     * 构建两列格子选择器（issue #2）。
+     * 左列：实弹（红），右列：空弹（蓝）。
+     * 每列 11 格，从下往上数 0..10。
+     */
+    private void buildPickerColumns() {
+        pickerColumns.removeAllViews();
+        liveCells.clear();
+        emptyCells.clear();
+
+        pickerColumns.addView(buildOneColumn(true));
+        pickerColumns.addView(buildOneColumn(false));
+    }
+
+    /**
+     * 生成一列（11 格，视觉上自下而上 0..10）。
+     *
+     * 关键约定：
+     *   cells.get(i) 一定对应「数字 i」的格子；
+     *   显示时把 i 大的排在上面、i 小的排在下面（0 在最底部）。
+     *
+     * 实现方式：先按 0..10 顺序建好每一行，再倒序插进 column，
+     * 这样数组下标与数字严格一致，同时视觉上 0 在底部。
+     *
+     * @param isLive true=实弹红列，false=空弹蓝列
+     */
+    private LinearLayout buildOneColumn(final boolean isLive) {
+        final java.util.List<TextView> cells = isLive ? liveCells : emptyCells;
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams colParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
+        colParams.setMargins(dp(6), 0, dp(6), 0);
+        column.setLayoutParams(colParams);
+
+        // 按数字 0..10 顺序创建，保证 cells.get(n) 就是数字 n
+        for (int n = 0; n <= MAX_ROUNDS; n++) {
+            final int value = n;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+            rowParams.setMargins(0, dp(1), 0, dp(1));
+            row.setLayoutParams(rowParams);
+
+            // 单一序号：只显示在格子里，不再另加左侧数字
             TextView cell = new TextView(this);
             cell.setGravity(Gravity.CENTER);
             cell.setTypeface(Typeface.DEFAULT_BOLD);
-            cell.setTextSize(11);
+            cell.setTextSize(13);
+            cell.setText(String.valueOf(n));
+            LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT);
+            cell.setLayoutParams(cellParams);
+            cell.setOnClickListener(v -> onPickerCellClick(isLive, value));
+            row.addView(cell);
 
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
-            params.setMargins(dp(2), dp(2), dp(2), dp(2));
-            cell.setLayoutParams(params);
-
-            configGrid.addView(cell);
+            // 倒序插入：n 越大越靠前（顶部），n=0 最后插入 -> 位于最底部
+            column.addView(row, 0);
+            cells.add(cell);
         }
+        return column;
     }
 
-    private void setupConfigListeners() {
-        seekbarLive.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (seekGuard) return;
-                seekGuard = true;
-                try {
-                    totalLive = progress;
-                    // 空弹上限 = 8 - 实弹，上限收缩时把空弹进度一起压下来
-                    int emptyMax = MAX_ROUNDS - totalLive;
-                    if (seekbarEmpty.getMax() != emptyMax) {
-                        seekbarEmpty.setMax(emptyMax);
-                        if (totalEmpty > emptyMax) {
-                            totalEmpty = emptyMax;
-                            seekbarEmpty.setProgress(emptyMax);
-                        }
-                    }
-                } finally {
-                    seekGuard = false;
-                }
-                refreshConfigPage();
-            }
+    /**
+     * 点击某列第 value 格 -> 该列数量设为 value。
+     *
+     * 约束：
+     *   - 两列总数不超过 MAX_ROUNDS；
+     *   - value = 0 永远可点（相当于清零）。
+     */
+    private void onPickerCellClick(boolean isLive, int value) {
+        int otherPicked = isLive ? pickedEmpty : pickedLive;
 
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
+        // 超过「剩余可分配数量」的格子不可点；0 永远放行
+        if (value > 0) {
+            int budget = (otherPicked >= 0) ? MAX_ROUNDS - otherPicked : MAX_ROUNDS;
+            if (value > budget) return;
+        }
 
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
+        if (isLive) {
+            pickedLive = value;
+            totalLive = value;
+        } else {
+            pickedEmpty = value;
+            totalEmpty = value;
+        }
 
-        seekbarEmpty.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (seekGuard) return;
-                seekGuard = true;
-                try {
-                    totalEmpty = progress;
-                    // 实弹上限 = 8 - 空弹
-                    int liveMax = MAX_ROUNDS - totalEmpty;
-                    if (seekbarLive.getMax() != liveMax) {
-                        seekbarLive.setMax(liveMax);
-                        if (totalLive > liveMax) {
-                            totalLive = liveMax;
-                            seekbarLive.setProgress(liveMax);
-                        }
-                    }
-                } finally {
-                    seekGuard = false;
-                }
-                refreshConfigPage();
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
-        });
-
-        btnConfirm.setOnClickListener(v -> confirmLoad());
+        refreshConfigPage();
     }
 
-    /** 分数标签 + 预览格涂色 + 确认按钮可用性 */
+    /** 刷新两列格子的配色、禁用状态、数量标签与确认按钮 */
     private void refreshConfigPage() {
-        tvLiveFrac.setText(totalLive + "/" + (MAX_ROUNDS - totalEmpty));
-        tvEmptyFrac.setText(totalEmpty + "/" + (MAX_ROUNDS - totalLive));
+        // 数量标签
+        tvLiveFrac.setText("实弹 " + Math.max(0, pickedLive));
+        tvEmptyFrac.setText("空弹 " + Math.max(0, pickedEmpty));
         btnConfirm.setEnabled(totalLive + totalEmpty > 0);
 
-        // 实弹从左侧起涂红，空弹从右侧起涂蓝，中间留白。
-        // 这样减少任一滑块时，恢复空白的正好是多出来的那几格，其余格子不会跳动。
-        for (int i = 0; i < configGrid.getChildCount(); i++) {
-            TextView cell = (TextView) configGrid.getChildAt(i);
-            int fill;
-            int stroke = COLOR_OUTLINE;
-            if (i < totalLive) {
-                fill = COLOR_LIVE;
-                stroke = COLOR_LIVE;
-            } else if (i >= MAX_ROUNDS - totalEmpty) {
-                fill = COLOR_EMPTY;
-                stroke = COLOR_EMPTY;
+        // 两列各自的可选上限
+        int liveLimit = (pickedEmpty >= 0) ? MAX_ROUNDS - pickedEmpty : MAX_ROUNDS;
+        int emptyLimit = (pickedLive >= 0) ? MAX_ROUNDS - pickedLive : MAX_ROUNDS;
+
+        applyPickerColumn(liveCells, true, pickedLive, liveLimit);
+        applyPickerColumn(emptyCells, false, pickedEmpty, emptyLimit);
+    }
+
+    /**
+     * 给一列格子涂色。
+     *
+     * 规则：
+     *   - 数字 1..picked 的格子涂满色（已占用量）；
+     *   - 数字 0 永远可点（清零）；
+     *   - 数字 > limit 的格子变灰且不可点。
+     *
+     * cells.get(i) 的 i 就是该格显示的数字。
+     *
+     * @param cells   该列所有格子（下标即数字）
+     * @param isLive  true=红列，false=蓝列
+     * @param picked  已选数量（-1 表示未选）
+     * @param limit   本列可点的最大数字（受另一列限制）
+     */
+    private void applyPickerColumn(java.util.List<TextView> cells, boolean isLive,
+                                   int picked, int limit) {
+        int color = isLive ? COLOR_LIVE : COLOR_EMPTY;
+
+        for (int i = 0; i < cells.size(); i++) {
+            TextView cell = cells.get(i);
+
+            // 0 永远可点；其余受 limit 限制
+            boolean selectable = (i == 0) || (i <= limit);
+
+            if (picked >= 1 && i >= 1 && i <= picked) {
+                // 已占用：实心满色 + 白字
+                cell.setTextColor(Color.WHITE);
+                cell.setBackground(makeCellBg(color, color, 1));
             } else {
-                fill = COLOR_BLANK_FILL;
+                // 未占用：白底 + 彩色描边
+                cell.setTextColor(selectable ? color : COLOR_DISABLED_TEXT);
+                cell.setBackground(makeCellBg(COLOR_BLANK_FILL,
+                        selectable ? color : COLOR_DISABLED_LINE, 1));
             }
-            cell.setBackground(makeCellBg(fill, stroke, 1));
+
+            cell.setAlpha(selectable ? 1.0f : 0.35f);
+            cell.setEnabled(selectable);
+            cell.setClickable(selectable);
         }
     }
 
     private void confirmLoad() {
         if (totalLive + totalEmpty == 0) return;
+        if (totalLive + totalEmpty > MAX_ROUNDS) return;
         showStatePage();
     }
 
@@ -224,9 +296,11 @@ public class MainActivity extends AppCompatActivity {
         btnReload = findViewById(R.id.btn_reload);
 
         shellCount = totalLive + totalEmpty;
-        cellStates = new int[shellCount];   // 默认全为 STATE_UNKNOWN(0)
-        pointer = 0;                        // 黄框默认在第一格
-        historyStack = new Stack<>();
+        cellStates = new int[shellCount];        // 默认全为 STATE_UNKNOWN(0)
+        cellConfirmed = new boolean[shellCount]; // 默认全为 false
+        pointer = 0;                             // 指针默认在第一格
+        undoLog = new int[Math.max(8, shellCount * 6)][];
+        undoTop = 0;
         btnUndo.setEnabled(false);
 
         buildGrid();
@@ -277,75 +351,155 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** 该格是否因「隔格锁死」而不可操作（指针之前、且与指针之间至少隔一格） */
+    private boolean isLocked(int index) {
+        return index < pointer - 1;
+    }
+
+    /** 指针之后（不含指针）的格子 = 预填区 */
+    private boolean isPreFillZone(int index) {
+        return index > pointer;
+    }
+
+    /**
+     * 点击格子的总入口，按规则分派：
+     *  - 锁死格（隔格）            -> 忽略
+     *  - 指针所在的未知格          -> 循环：未知 -> 空50% -> 实50% -> 空50% ...
+     *  - 指针所在的 50% 格         -> 确认击发：变 100% + 指针步进
+     *  - 指针所在的 100% 格        -> 理论上不会出现，忽略
+     *  - 紧邻指针前一格（可改）    -> 100% 时重置为未知；50% 时切换颜色/重置
+     *  - 指针之后的预填区          -> 50% 循环切换（未知 -> 空50% -> 实50% -> 未知）
+     */
+    /**
+     * 统一的点击入口。
+     *
+     * 全部格子共用同一套三态循环：未知 -> 空弹(蓝) -> 实弹(红) -> 未知 -> ...
+     *
+     * 区别只在「透明度」与「是否推进指针」：
+     *   - 指针所在格：100% 实心，点击后指针自动前进到下一格
+     *   - 紧邻指针前一格：保持原透明度，可继续循环修改，指针不动
+     *   - 预填区（指针之后）：50% 半透明，指针不动
+     *   - 更早的格子：锁死，不可点
+     */
     private void onCellClick(int index) {
         if (cellStates == null || index < 0 || index >= cellStates.length) return;
 
         int oldState = cellStates[index];
-        int newState = nextState(oldState);
+        boolean oldConfirmed = cellConfirmed[index];
+        int oldPointer = pointer;
 
-        // 没有可切换的目标时不动作，也不写入撤销栈
-        if (newState == oldState) return;
-
-        historyStack.push(new int[]{index, oldState, pointer});
-        btnUndo.setEnabled(true);
-        cellStates[index] = newState;
-
-        // 只有黄框所在格子被标记（空弹或实弹）时，黄框才往后推进
-        if (index == pointer && newState != STATE_UNKNOWN) {
-            advancePointer();
+        if (isLocked(index)) {
+            return; // 隔格锁死，不响应
         }
 
-        // 黄框推到末尾后用户又把某格点回空白：把黄框拉回第一个未标记格，
-        // 否则顶部概率会停在"—"，而实际还有未确定的子弹
-        if (pointer >= shellCount) {
-            int first = firstUnmarked();
-            if (first >= 0) {
-                pointer = first;
+        boolean isPointerCell = (index == pointer);
+        boolean isPreFill = (index > pointer);
+
+        // ===== 特例：指针选中「50% 预填格」-> 直接转正为 100% 并前进 =====
+        // 这是「预填转正 / 确认击发」，不进入三态循环。
+        if (isPointerCell && oldState != STATE_UNKNOWN && !oldConfirmed) {
+            cellConfirmed[index] = true;   // 50% -> 100%
+            advancePointerAfterConfirm(index);
+            pushUndo(index, oldState, 0, oldPointer);
+            btnUndo.setEnabled(true);
+            refreshAll();
+            return;
+        }
+
+        // ===== 统一三态循环：未知 -> 蓝 -> 红 -> 未知 =====
+        int target;
+        if (oldState == STATE_UNKNOWN) {
+            target = STATE_EMPTY;          // 未知 -> 蓝
+        } else if (oldState == STATE_EMPTY) {
+            target = STATE_LIVE;           // 蓝 -> 红
+        } else {
+            target = STATE_UNKNOWN;        // 红 -> 未知
+        }
+
+        // 目标类型已达上限时，跳过它继续往后走（避免超出装填配置）
+        if (target != STATE_UNKNOWN && !isStateAvailable(target)) {
+            if (target == STATE_EMPTY && isStateAvailable(STATE_LIVE)) {
+                target = STATE_LIVE;
+            } else if (target == STATE_LIVE) {
+                target = STATE_UNKNOWN;
+            } else {
+                target = STATE_UNKNOWN;
             }
         }
 
+        cellStates[index] = target;
+
+        // 透明度：指针格与紧邻格为 100%，预填区为 50%
+        if (target == STATE_UNKNOWN) {
+            cellConfirmed[index] = false;
+        } else if (isPointerCell) {
+            cellConfirmed[index] = true;   // 指针格赋值即 100%
+        } else if (isPreFill) {
+            cellConfirmed[index] = false;  // 预填区 50%
+        } else {
+            // 紧邻指针前一格：沿用原透明度
+            cellConfirmed[index] = oldConfirmed;
+        }
+
+        // ===== 指针推进 / 回退 =====
+        if (isPointerCell && target != STATE_UNKNOWN) {
+            // 指针格被赋值 -> 指针前进到下一格
+            advancePointerAfterConfirm(index);
+        } else if (index == oldPointer - 1 && target == STATE_UNKNOWN) {
+            // 紧邻指针前一格被重置为「未知」-> 指针被动回退到这一格
+            pointer = index;
+        }
+
+        pushUndo(index, oldState, oldConfirmed ? 1 : 0, oldPointer);
+        btnUndo.setEnabled(true);
         refreshAll();
     }
 
-    /** 第一个未标记格下标，没有则返回 -1 */
-    private int firstUnmarked() {
-        for (int i = 0; i < shellCount; i++) {
-            if (cellStates[i] == STATE_UNKNOWN) return i;
-        }
-        return -1;
-    }
-
-    /** 黄框往后找到下一个未标记的格子；全部标记完则 pointer = shellCount */
-    private void advancePointer() {
-        int i = pointer + 1;
-        while (i < shellCount && cellStates[i] != STATE_UNKNOWN) {
+    /**
+     * 指针确认击发后往前推进：
+     * 指针始终指向「第一个未确认的格子」。
+     */
+    private void advancePointerAfterConfirm(int from) {
+        int i = from + 1;
+        while (i < shellCount && cellConfirmed[i]) {
             i++;
         }
-        pointer = i;
-    }
-
-    /**
-     * 按 未知 → 空弹 → 实弹 → 未知 的顺序循环切换。
-     * 候选状态必然与当前状态不同，所以 countMarked(target) 不含本格，可直接比较。
-     * 达到配置上限的类型自动跳过；三类都不可用时返回原状态，由调用方判定为"不动作"。
-     */
-    private int nextState(int current) {
-        for (int step = 1; step <= 2; step++) {
-            int candidate = (current + step) % 3;
-            if (isStateAvailable(candidate)) {
-                return candidate;
+        pointer = Math.min(i, shellCount);
+        // 若后面有预填（50%）格，指针应停在那里等待确认
+        for (int k = from + 1; k < shellCount; k++) {
+            if (!cellConfirmed[k]) {
+                pointer = k;
+                return;
             }
         }
-        return current;
+        pointer = shellCount;
+    }
+
+    /** 选一个可用的类型（优先 preferred），返回 -1 表示两种都满 */
+    private int pickAvailableType(int preferred) {
+        if (isStateAvailable(preferred)) return preferred;
+        int other = (preferred == STATE_EMPTY) ? STATE_LIVE : STATE_EMPTY;
+        if (isStateAvailable(other)) return other;
+        return preferred;
+    }
+
+    /** 在「除 except 之外的另一种颜色 / 未知」中挑一个 */
+    private int pickAvailableTypeExcept(int except) {
+        int other = (except == STATE_EMPTY) ? STATE_LIVE : STATE_EMPTY;
+        if (isStateAvailable(other)) return other;
+        return -1;
     }
 
     private boolean isStateAvailable(int target) {
         if (target == STATE_UNKNOWN) return true;
-        if (target == STATE_LIVE) return countMarked(STATE_LIVE) < totalLive;
-        return countMarked(STATE_EMPTY) < totalEmpty;
+        if (target == STATE_LIVE) {
+            return countTypeAndConfirmed(STATE_LIVE, true) < totalLive
+                    || countType(STATE_LIVE) < totalLive;
+        }
+        return countType(STATE_EMPTY) < totalEmpty;
     }
 
-    /** 全量重绘：所有格子（含黄框、编号）+ 顶部概率行 */
+    /** 全量重绘：所有格子（含指针、编号）+ 顶部概率行 */
     private void refreshAll() {
         for (int i = 0; i < gridContainer.getChildCount(); i++) {
             LinearLayout column = (LinearLayout) gridContainer.getChildAt(i);
@@ -361,35 +515,51 @@ public class MainActivity extends AppCompatActivity {
         updateProbLine();
     }
 
+    /**
+     * 单格描边/填充：
+     *  - 100% 确认：实心满色
+     *  - 50% 预填：半透明色（叠白底）
+     *  - 未知：白底 + 概率文字
+     *  - 指针：黄色粗描边
+     */
     private void applyCellStyle(TextView cell, int index) {
         int state = cellStates[index];
+        boolean confirmed = cellConfirmed[index];
         boolean isCurrent = (index == pointer);
-        int stroke = isCurrent ? COLOR_POINTER : COLOR_OUTLINE;
+        boolean locked = isLocked(index);
+
+        int strokeColor = isCurrent ? COLOR_POINTER : (locked ? COLOR_OUTLINE : COLOR_OUTLINE);
         int strokeWidth = isCurrent ? 3 : 1;
 
-        switch (state) {
-            case STATE_LIVE:
-                cell.setText("实弹");
-                cell.setTextColor(Color.WHITE);
-                cell.setBackground(makeCellBg(COLOR_LIVE,
-                        isCurrent ? COLOR_POINTER : COLOR_LIVE, strokeWidth));
-                break;
-            case STATE_EMPTY:
-                cell.setText("空弹");
-                cell.setTextColor(Color.WHITE);
-                cell.setBackground(makeCellBg(COLOR_EMPTY,
-                        isCurrent ? COLOR_POINTER : COLOR_EMPTY, strokeWidth));
-                break;
-            case STATE_UNKNOWN:
-            default:
-                cell.setText(getProbabilityText());
-                cell.setTextColor(getProbabilityColor());
-                cell.setBackground(makeCellBg(COLOR_BLANK_FILL, stroke, strokeWidth));
-                break;
+        if (state == STATE_UNKNOWN) {
+            cell.setText(getProbabilityText());
+            cell.setTextColor(getProbabilityColor());
+            cell.setBackground(makeCellBg(COLOR_BLANK_FILL, strokeColor, strokeWidth));
+            cell.setAlpha(locked ? 0.45f : 1.0f);
+            return;
+        }
+
+        int baseColor = (state == STATE_LIVE) ? COLOR_LIVE : COLOR_EMPTY;
+        String label = (state == STATE_LIVE) ? "实弹" : "空弹";
+
+        if (confirmed) {
+            // 100%：实心
+            cell.setText(label);
+            cell.setTextColor(Color.WHITE);
+            cell.setBackground(makeCellBg(baseColor,
+                    isCurrent ? COLOR_POINTER : baseColor, strokeWidth));
+            cell.setAlpha(locked ? 0.55f : 1.0f);
+        } else {
+            // 50%：半透明（用 50% alpha 实现，底色仍是同一种红/蓝）
+            cell.setText(label);
+            cell.setTextColor(Color.WHITE);
+            cell.setBackground(makeCellBg(baseColor,
+                    isCurrent ? COLOR_POINTER : baseColor, strokeWidth));
+            cell.setAlpha(0.5f);
         }
     }
 
-    /** 顶部概率行：始终跟随黄框所在格子 */
+    /** 顶部概率行：指针停在实弹格显示 100%，停在空弹格显示 0% */
     private void updateProbLine() {
         if (pointer >= shellCount) {
             tvProb.setText("当前概率：—");
@@ -427,11 +597,18 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** 未标记格子的概率 = 剩余实弹数 ÷ 剩余未确定弹数；无法计算返回 -1 */
+    /**
+     * 指针在未知格时：剩余实弹数 / 剩余未知数。
+     * 「剩余实弹」= 总数 - 已标记的实弹数（含 50% 预填）
+     * 「剩余未知」= 类型为 UNKNOWN 的格子数
+     * 若指针所在格是未知，剩余未知已包含它。
+     */
     private int poolProbability() {
-        int unknown = countUnknown();
+        int unknown = countType(STATE_UNKNOWN);
         if (unknown <= 0) return -1;
-        return Math.round(countRemainingLive() * 100f / unknown);
+        int remainLive = totalLive - countType(STATE_LIVE);
+        if (remainLive < 0) remainLive = 0;
+        return Math.round(remainLive * 100f / unknown);
     }
 
     private String getProbabilityText() {
@@ -447,7 +624,8 @@ public class MainActivity extends AppCompatActivity {
         return Color.BLACK;
     }
 
-    private int countMarked(int state) {
+    /** 统计某类型的格子数（不论 50% / 100%） */
+    private int countType(int state) {
         int count = 0;
         for (int s : cellStates) {
             if (s == state) count++;
@@ -455,23 +633,39 @@ public class MainActivity extends AppCompatActivity {
         return count;
     }
 
-    private int countRemainingLive() {
-        return totalLive - countMarked(STATE_LIVE);
+    /** 统计某类型且已确认的格子数 */
+    private int countTypeAndConfirmed(int state, boolean confirmed) {
+        int count = 0;
+        for (int i = 0; i < cellStates.length; i++) {
+            if (cellStates[i] == state && cellConfirmed[i] == confirmed) count++;
+        }
+        return count;
     }
 
-    private int countUnknown() {
-        return countMarked(STATE_UNKNOWN);
+    /** 压入一条撤销记录；容量不够时自动扩容 */
+    private void pushUndo(int index, int state, int confirmed, int oldPointer) {
+        if (undoLog == null || undoTop >= undoLog.length) {
+            int newCap = (undoLog == null || undoLog.length == 0) ? 32 : undoLog.length * 2;
+            int[][] bigger = new int[newCap][];
+            if (undoLog != null) {
+                System.arraycopy(undoLog, 0, bigger, 0, undoTop);
+            }
+            undoLog = bigger;
+        }
+        undoLog[undoTop++] = new int[]{index, state, confirmed, oldPointer};
     }
 
+    /** 撤销：从后往前逐个回退 */
     private void undoLast() {
-        if (historyStack == null || historyStack.isEmpty()) return;
+        if (undoTop <= 0) return;
 
-        int[] last = historyStack.pop();
+        int[] last = undoLog[--undoTop];
         cellStates[last[0]] = last[1];
-        pointer = last[2];   // 黄框位置一起回退
+        cellConfirmed[last[0]] = (last[2] != 0);
+        pointer = last[3];
 
         refreshAll();
-        btnUndo.setEnabled(!historyStack.isEmpty());
+        btnUndo.setEnabled(undoTop > 0);
     }
 
     // ==================== 通用工具 ====================
@@ -488,16 +682,5 @@ public class MainActivity extends AppCompatActivity {
     private int dp(int value) {
         DisplayMetrics dm = getResources().getDisplayMetrics();
         return Math.round(value * dm.density);
-    }
-
-    // ==================== 返回键：状态页先回配置页 ====================
-
-    @Override
-    public void onBackPressed() {
-        if (!onConfigPage) {
-            showConfigPage();
-            return;
-        }
-        super.onBackPressed();
     }
 }

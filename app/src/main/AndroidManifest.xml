@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.max23.shelltracker"
-    android:versionCode="1"
-	android:versionName="1.0">
+    package="com.max23.shelltracker">
 
-    
-    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="31"/>
+    <!--
+        注意：package / versionCode / versionName 已由 app/build.gradle 的
+        namespace 与 defaultConfig 提供，此处不要再写，否则 AGP 8+ 会报错。
+        本应用无任何权限申请（纯本地计算，不联网、不读写文件）。
+    -->
 
     <application
         android:allowBackup="true"
@@ -14,15 +15,16 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyApplication">
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
     </application>
 
 </manifest>

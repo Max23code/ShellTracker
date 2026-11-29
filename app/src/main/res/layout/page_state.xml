@@ -37,7 +37,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:maxLines="2"
-        android:text="单击切换格子状态（循环）"
+        android:text="点击指针格赋值 · 预填格为半透明待确认 · 紧邻指针前一格可改"
         android:textSize="15sp"
         android:textColor="#757575" />
 

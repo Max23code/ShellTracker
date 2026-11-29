@@ -1,10 +1,20 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
         mavenCentral()
-        jcenter() // Warning: this repository is going to shut down soon
+        // 已移除 jcenter()：该仓库已于 2022 年停止服务，保留会导致依赖解析失败
     }
 }
-rootProject.name = "恶魔轮盘赌记弹器"
+
+// 根工程名使用 ASCII，避免部分环境（AIDE / 旧 Gradle）中文路径编码问题
+rootProject.name = "ShellTracker"
 include ':app'
