@@ -12,13 +12,32 @@
 
     <!-- ===== 第二层：膛内状态页 ===== -->
 
-    <TextView
-        android:layout_width="wrap_content"
+    <!-- 标题行：左「膛内状态」，右实时统计 [x实,x空][剩余/总数] -->
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="膛内状态"
-        android:textSize="22sp"
-        android:textStyle="bold"
-        android:textColor="#212121" />
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="膛内状态"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:textColor="#212121" />
+
+        <TextView
+            android:id="@+id/tv_stat"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:text="[0实,0空][0/0]"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="#616161" />
+    </LinearLayout>
 
     <!-- 第一行：动态变色概率（跟随黄框所在格子） -->
     <TextView

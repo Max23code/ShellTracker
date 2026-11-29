@@ -37,12 +37,20 @@ public class MainActivity extends AppCompatActivity {
     private static final int COLOR_DISABLED_LINE = 0xFFE0E0E0; // 不可点格子的描边浅灰
 
     // ===== 第一层：装填配置页 =====
-    /** 两列格子的容器（左=实弹红，右=空弹蓝） */
+    /** 四列格子的总容器 */
     private LinearLayout pickerColumns;
-    /** 左列（实弹）11 个格子，下标 0..10，对应数量 0..10 */
-    private final java.util.List<TextView> liveCells = new java.util.ArrayList<>();
-    /** 右列（空弹）11 个格子，下标 0..10，对应数量 0..10 */
-    private final java.util.List<TextView> emptyCells = new java.util.ArrayList<>();
+    /** 实弹区容器（内含两列：1-5 / 6-10） */
+    private LinearLayout liveGroup;
+    /** 空弹区容器（内含两列：1-5 / 6-10） */
+    private LinearLayout emptyGroup;
+    /** 实弹左列 1~5，下标 i 对应数字 i+1 */
+    private final java.util.List<TextView> liveCellsLow = new java.util.ArrayList<>();
+    /** 实弹右列 6~10，下标 i 对应数字 i+6 */
+    private final java.util.List<TextView> liveCellsHigh = new java.util.ArrayList<>();
+    /** 空弹左列 1~5，下标 i 对应数字 i+1 */
+    private final java.util.List<TextView> emptyCellsLow = new java.util.ArrayList<>();
+    /** 空弹右列 6~10，下标 i 对应数字 i+6 */
+    private final java.util.List<TextView> emptyCellsHigh = new java.util.ArrayList<>();
     /** 当前已选的实弹 / 空弹数量（-1 表示尚未选择该列） */
     private int pickedLive = -1;
     private int pickedEmpty = -1;
@@ -52,6 +60,8 @@ public class MainActivity extends AppCompatActivity {
     // ===== 第二层：膛内状态页 =====
     private LinearLayout gridContainer;
     private TextView tvProb;
+    /** 膛内页右上角统计：「[x实,x空][剩余/总数]」 */
+    private TextView tvStat;
     private Button btnUndo, btnReload;
 
     // ===== 数据 =====
@@ -127,88 +137,114 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 构建两列格子选择器（issue #2）。
-     * 左列：实弹（红），右列：空弹（蓝）。
-     * 每列 11 格，从下往上数 0..10。
+     * 构建四列格子选择器（issue #5）。
+     * 布局：实弹区两列(1-5 / 6-10) + 空弹区两列(1-5 / 6-10) = 四列。
+     *
+     * 每个区内部左右并排两列，数字从下往上：
+     *   左列底部是 1，顶部是 5
+     *   右列底部是 6，顶部是 10
      */
     private void buildPickerColumns() {
         pickerColumns.removeAllViews();
-        liveCells.clear();
-        emptyCells.clear();
+        liveCellsLow.clear();
+        liveCellsHigh.clear();
+        emptyCellsLow.clear();
+        emptyCellsHigh.clear();
 
-        pickerColumns.addView(buildOneColumn(true));
-        pickerColumns.addView(buildOneColumn(false));
+        pickerColumns.addView(buildTypeGroup(true));
+        pickerColumns.addView(buildTypeGroup(false));
     }
 
     /**
-     * 生成一列（11 格，视觉上自下而上 0..10）。
+     * 构建一个弹药区（实弹或空弹），内含左右两列。
      *
-     * 关键约定：
-     *   cells.get(i) 一定对应「数字 i」的格子；
-     *   显示时把 i 大的排在上面、i 小的排在下面（0 在最底部）。
-     *
-     * 实现方式：先按 0..10 顺序建好每一行，再倒序插进 column，
-     * 这样数组下标与数字严格一致，同时视觉上 0 在底部。
-     *
-     * @param isLive true=实弹红列，false=空弹蓝列
+     * @param isLive true=实弹红区，false=空弹蓝区
      */
-    private LinearLayout buildOneColumn(final boolean isLive) {
-        final java.util.List<TextView> cells = isLive ? liveCells : emptyCells;
+    private LinearLayout buildTypeGroup(final boolean isLive) {
+        final java.util.List<TextView> lowCells  = isLive ? liveCellsLow  : emptyCellsLow;
+        final java.util.List<TextView> highCells = isLive ? liveCellsHigh : emptyCellsHigh;
 
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams groupParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
+        groupParams.setMargins(dp(2), 0, dp(2), 0);
+        group.setLayoutParams(groupParams);
+        group.setBaselineAligned(false);
+
+        // 左列 1~5
+        group.addView(buildRangeColumn(isLive, 1, 5, lowCells));
+        // 右列 6~10
+        group.addView(buildRangeColumn(isLive, 6, 10, highCells));
+
+        return group;
+    }
+
+    /**
+     * 构建一列，数字范围 [from, to]，from 在底部、to 在顶部。
+     * cells 列表下标 0 对应 from，依次递增。
+     */
+    private LinearLayout buildRangeColumn(final boolean isLive, final int from, final int to,
+                                          final java.util.List<TextView> cells) {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams colParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
-        colParams.setMargins(dp(6), 0, dp(6), 0);
+        colParams.setMargins(dp(2), 0, dp(2), 0);
         column.setLayoutParams(colParams);
 
-        // 按数字 0..10 顺序创建，保证 cells.get(n) 就是数字 n
-        for (int n = 0; n <= MAX_ROUNDS; n++) {
+        // 从 from 到 to 顺序创建，每行 addView(row, 0) 插到顶部，
+        // 结果就是 from 在底部、to 在顶部。
+        for (int n = from; n <= to; n++) {
             final int value = n;
 
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-            rowParams.setMargins(0, dp(1), 0, dp(1));
-            row.setLayoutParams(rowParams);
-
-            // 单一序号：只显示在格子里，不再另加左侧数字
             TextView cell = new TextView(this);
             cell.setGravity(Gravity.CENTER);
             cell.setTypeface(Typeface.DEFAULT_BOLD);
             cell.setTextSize(13);
             cell.setText(String.valueOf(n));
             LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT);
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+            cellParams.setMargins(0, dp(1), 0, dp(1));
             cell.setLayoutParams(cellParams);
             cell.setOnClickListener(v -> onPickerCellClick(isLive, value));
-            row.addView(cell);
 
-            // 倒序插入：n 越大越靠前（顶部），n=0 最后插入 -> 位于最底部
-            column.addView(row, 0);
+            column.addView(cell, 0);
             cells.add(cell);
         }
         return column;
     }
 
     /**
-     * 点击某列第 value 格 -> 该列数量设为 value。
+     * 点击某区的数字 value 格。
      *
-     * 约束：
-     *   - 两列总数不超过 MAX_ROUNDS；
-     *   - value = 0 永远可点（相当于清零）。
+     * 交互：
+     *   - 点击新数字 -> 设为该数量；
+     *   - 再次点击已选中的数字 -> 清零（取消选择）。
+     *
+     * 约束：实弹 + 空弹 <= MAX_ROUNDS。
      */
     private void onPickerCellClick(boolean isLive, int value) {
         int otherPicked = isLive ? pickedEmpty : pickedLive;
+        int currentPicked = isLive ? pickedLive : pickedEmpty;
 
-        // 超过「剩余可分配数量」的格子不可点；0 永远放行
-        if (value > 0) {
-            int budget = (otherPicked >= 0) ? MAX_ROUNDS - otherPicked : MAX_ROUNDS;
-            if (value > budget) return;
+        // 再次点击同一个数字 -> 清零
+        if (currentPicked == value) {
+            if (isLive) {
+                pickedLive = -1;
+                totalLive = 0;
+            } else {
+                pickedEmpty = -1;
+                totalEmpty = 0;
+            }
+            refreshConfigPage();
+            return;
         }
+
+        // 超出剩余可分配数量则拦截
+        int budget = (otherPicked >= 0) ? MAX_ROUNDS - otherPicked : MAX_ROUNDS;
+        if (value > budget) return;
 
         if (isLive) {
             pickedLive = value;
@@ -221,55 +257,62 @@ public class MainActivity extends AppCompatActivity {
         refreshConfigPage();
     }
 
-    /** 刷新两列格子的配色、禁用状态、数量标签与确认按钮 */
+    /** 刷新四列格子的配色、禁用状态、数量标签与确认按钮 */
     private void refreshConfigPage() {
         // 数量标签
         tvLiveFrac.setText("实弹 " + Math.max(0, pickedLive));
         tvEmptyFrac.setText("空弹 " + Math.max(0, pickedEmpty));
         btnConfirm.setEnabled(totalLive + totalEmpty > 0);
 
-        // 两列各自的可选上限
+        // 各自的可选上限
         int liveLimit = (pickedEmpty >= 0) ? MAX_ROUNDS - pickedEmpty : MAX_ROUNDS;
         int emptyLimit = (pickedLive >= 0) ? MAX_ROUNDS - pickedLive : MAX_ROUNDS;
 
-        applyPickerColumn(liveCells, true, pickedLive, liveLimit);
-        applyPickerColumn(emptyCells, false, pickedEmpty, emptyLimit);
+        applyRangeColumn(liveCellsLow,   1,  true,  pickedLive,  liveLimit);
+        applyRangeColumn(liveCellsHigh,  6,  true,  pickedLive,  liveLimit);
+        applyRangeColumn(emptyCellsLow,  1,  false, pickedEmpty, emptyLimit);
+        applyRangeColumn(emptyCellsHigh, 6,  false, pickedEmpty, emptyLimit);
     }
 
     /**
      * 给一列格子涂色。
      *
+     * cells 下标 0 对应数字 startFrom，依次递增。
+     *
      * 规则：
-     *   - 数字 1..picked 的格子涂满色（已占用量）；
-     *   - 数字 0 永远可点（清零）；
-     *   - 数字 > limit 的格子变灰且不可点。
+     *   - 数字 <= picked 的格子涂满色（已占用量的一部分）；
+     *   - 数字 > limit 的格子变灰且不可点；
+     *   - 当前选中的那个数字加粗描边，提示"再点一次可清零"。
      *
-     * cells.get(i) 的 i 就是该格显示的数字。
-     *
-     * @param cells   该列所有格子（下标即数字）
-     * @param isLive  true=红列，false=蓝列
-     * @param picked  已选数量（-1 表示未选）
-     * @param limit   本列可点的最大数字（受另一列限制）
+     * @param cells     该列格子
+     * @param startFrom 该列起始数字（1 或 6）
+     * @param isLive    true=红，false=蓝
+     * @param picked    已选数量（-1 表示未选）
+     * @param limit     本列可点的最大数字
      */
-    private void applyPickerColumn(java.util.List<TextView> cells, boolean isLive,
-                                   int picked, int limit) {
+    private void applyRangeColumn(java.util.List<TextView> cells, int startFrom, boolean isLive,
+                                  int picked, int limit) {
         int color = isLive ? COLOR_LIVE : COLOR_EMPTY;
 
         for (int i = 0; i < cells.size(); i++) {
             TextView cell = cells.get(i);
+            int num = startFrom + i;
 
-            // 0 永远可点；其余受 limit 限制
-            boolean selectable = (i == 0) || (i <= limit);
+            boolean selectable = (num <= limit);
+            boolean filled = (picked >= 1 && num <= picked);
 
-            if (picked >= 1 && i >= 1 && i <= picked) {
-                // 已占用：实心满色 + 白字
+            if (filled) {
                 cell.setTextColor(Color.WHITE);
                 cell.setBackground(makeCellBg(color, color, 1));
             } else {
-                // 未占用：白底 + 彩色描边
                 cell.setTextColor(selectable ? color : COLOR_DISABLED_TEXT);
                 cell.setBackground(makeCellBg(COLOR_BLANK_FILL,
                         selectable ? color : COLOR_DISABLED_LINE, 1));
+            }
+
+            // 当前选中数字加粗描边，方便识别"点它会清零"
+            if (num == picked) {
+                cell.setBackground(makeCellBg(color, Color.WHITE, 3));
             }
 
             cell.setAlpha(selectable ? 1.0f : 0.35f);
@@ -278,7 +321,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void confirmLoad() {
+        private void confirmLoad() {
         if (totalLive + totalEmpty == 0) return;
         if (totalLive + totalEmpty > MAX_ROUNDS) return;
         showStatePage();
@@ -291,6 +334,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.page_state);
 
         tvProb = findViewById(R.id.tv_prob);
+        tvStat = findViewById(R.id.tv_stat);
         gridContainer = findViewById(R.id.grid_container);
         btnUndo = findViewById(R.id.btn_undo);
         btnReload = findViewById(R.id.btn_reload);
@@ -406,22 +450,21 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        // ===== 统一三态循环：未知 -> 蓝 -> 红 -> 未知 =====
+        // ===== 统一三态循环：未知 -> 红(实弹) -> 蓝(空弹) -> 未知 =====
         int target;
         if (oldState == STATE_UNKNOWN) {
-            target = STATE_EMPTY;          // 未知 -> 蓝
-        } else if (oldState == STATE_EMPTY) {
-            target = STATE_LIVE;           // 蓝 -> 红
+            target = STATE_LIVE;           // 未知 -> 红
+        } else if (oldState == STATE_LIVE) {
+            target = STATE_EMPTY;          // 红 -> 蓝
         } else {
-            target = STATE_UNKNOWN;        // 红 -> 未知
+            target = STATE_UNKNOWN;        // 蓝 -> 未知
         }
 
         // 目标类型已达上限时，跳过它继续往后走（避免超出装填配置）
+        // 循环顺序为 红->蓝->未知，所以红满了就往蓝走，蓝满了就往未知走。
         if (target != STATE_UNKNOWN && !isStateAvailable(target)) {
-            if (target == STATE_EMPTY && isStateAvailable(STATE_LIVE)) {
-                target = STATE_LIVE;
-            } else if (target == STATE_LIVE) {
-                target = STATE_UNKNOWN;
+            if (target == STATE_LIVE && isStateAvailable(STATE_EMPTY)) {
+                target = STATE_EMPTY;
             } else {
                 target = STATE_UNKNOWN;
             }
@@ -513,6 +556,56 @@ public class MainActivity extends AppCompatActivity {
             number.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
         updateProbLine();
+        updateStatLine();
+    }
+
+    /**
+     * 刷新膛内页顶部统计：「[x实,x空][剩余/总数]」
+     *   x实 = 尚未确认击发的实弹数
+     *   x空 = 尚未确认击发的空弹数
+     *   剩余 = 尚未确认击发的总弹数
+     *   总数 = 本轮弹位数
+     */
+    private void updateStatLine() {
+        if (tvStat == null || cellStates == null) return;
+
+        int remainLive = 0;
+        int remainEmpty = 0;
+        for (int i = 0; i < cellStates.length; i++) {
+            if (cellConfirmed[i]) continue;   // 已确认击发的不算剩余
+            if (cellStates[i] == STATE_LIVE) {
+                remainLive++;
+            } else if (cellStates[i] == STATE_EMPTY) {
+                remainEmpty++;
+            } else {
+                // 未知格：按配置比例估算不出精确值，这里只统计已确定的
+                // 为了让剩余数准确，未知格用「总配置 - 已确定」推算
+            }
+        }
+
+        // 未知格部分：总配置数 - 已确认 - 已预填
+        int markedLive = 0, markedEmpty = 0, confirmedLive = 0, confirmedEmpty = 0;
+        int unknown = 0;
+        for (int i = 0; i < cellStates.length; i++) {
+            if (cellStates[i] == STATE_LIVE) {
+                markedLive++;
+                if (cellConfirmed[i]) confirmedLive++;
+            } else if (cellStates[i] == STATE_EMPTY) {
+                markedEmpty++;
+                if (cellConfirmed[i]) confirmedEmpty++;
+            } else {
+                unknown++;
+            }
+        }
+
+        // 剩余数 = 配置总数 - 已确认数（因为未知的还没用掉）
+        int leftLive = totalLive - confirmedLive;
+        int leftEmpty = totalEmpty - confirmedEmpty;
+        int left = leftLive + leftEmpty;
+
+        if (left < 0) left = 0;
+
+        tvStat.setText("[" + leftLive + "实," + leftEmpty + "空][" + left + "/" + shellCount + "]");
     }
 
     /**
