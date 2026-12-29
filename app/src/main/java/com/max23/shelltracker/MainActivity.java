@@ -2,9 +2,7 @@ package com.max23.shelltracker;
 
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -12,29 +10,26 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import static com.max23.shelltracker.common.Rules.MAX_ROUNDS;
+import static com.max23.shelltracker.common.Rules.STATE_EMPTY;
+import static com.max23.shelltracker.common.Rules.STATE_LIVE;
+import static com.max23.shelltracker.common.Rules.STATE_UNKNOWN;
+import static com.max23.shelltracker.common.Ui.COLOR_BLANK_FILL;
+import static com.max23.shelltracker.common.Ui.COLOR_DISABLED_LINE;
+import static com.max23.shelltracker.common.Ui.COLOR_DISABLED_TEXT;
+import static com.max23.shelltracker.common.Ui.COLOR_EMPTY;
+import static com.max23.shelltracker.common.Ui.COLOR_LIVE;
+import static com.max23.shelltracker.common.Ui.COLOR_NUMBER;
+import static com.max23.shelltracker.common.Ui.COLOR_NUMBER_CURRENT;
+import static com.max23.shelltracker.common.Ui.COLOR_OUTLINE;
+import static com.max23.shelltracker.common.Ui.COLOR_POINTER;
+import static com.max23.shelltracker.common.Ui.COLOR_PROB_HIGH;
+import static com.max23.shelltracker.common.Ui.COLOR_PROB_LOW;
+import static com.max23.shelltracker.common.Ui.dp;
+import static com.max23.shelltracker.common.Ui.makeCellBg;
 
 
 public class MainActivity extends AppCompatActivity {
-
-    // 弹位状态常量
-    private static final int STATE_UNKNOWN = 0; // 未标记（空白轮廓）
-    private static final int STATE_EMPTY = 1;   // 空弹（蓝色）
-    private static final int STATE_LIVE = 2;    // 实弹（红色）
-
-    private static final int MAX_ROUNDS = 10;   // 实弹 + 空弹 合计上限（游戏真实设定）
-
-    // 颜色常量（统一配色：蓝 #084E83，红 #D11F23）
-    private static final int COLOR_LIVE = 0xFFD11F23;       // 实弹红
-    private static final int COLOR_EMPTY = 0xFF084E83;      // 空弹蓝
-    private static final int COLOR_BLANK_FILL = Color.WHITE;// 未装填填充
-    private static final int COLOR_OUTLINE = 0xFFBDBDBD;    // 未装填轮廓
-    private static final int COLOR_POINTER = 0xFFFFC107;    // 当前子弹黄框
-    private static final int COLOR_PROB_HIGH = 0xFFD11F23;  // 概率 > 50% 红
-    private static final int COLOR_PROB_LOW = 0xFF2E7D32;   // 概率 < 50% 绿
-    private static final int COLOR_NUMBER = 0xFF9E9E9E;     // 格子编号灰
-    private static final int COLOR_NUMBER_CURRENT = 0xFFF57F17; // 黄框格子编号
-    private static final int COLOR_DISABLED_TEXT = 0xFFBDBDBD; // 不可点格子的文字灰
-    private static final int COLOR_DISABLED_LINE = 0xFFE0E0E0; // 不可点格子的描边浅灰
 
     // ===== 第一层：装填配置页 =====
     /** 两列格子的容器（左=实弹红，右=空弹蓝） */
@@ -160,7 +155,7 @@ public class MainActivity extends AppCompatActivity {
         column.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams colParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
-        colParams.setMargins(dp(6), 0, dp(6), 0);
+        colParams.setMargins(dp(this, 6), 0, dp(this, 6), 0);
         column.setLayoutParams(colParams);
 
         // 按数字 0..10 顺序创建，保证 cells.get(n) 就是数字 n
@@ -172,7 +167,7 @@ public class MainActivity extends AppCompatActivity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
-            rowParams.setMargins(0, dp(1), 0, dp(1));
+            rowParams.setMargins(0, dp(this, 1), 0, dp(this, 1));
             row.setLayoutParams(rowParams);
 
             // 单一序号：只显示在格子里，不再另加左侧数字
@@ -264,11 +259,11 @@ public class MainActivity extends AppCompatActivity {
             if (picked >= 1 && i >= 1 && i <= picked) {
                 // 已占用：实心满色 + 白字
                 cell.setTextColor(Color.WHITE);
-                cell.setBackground(makeCellBg(color, color, 1));
+                cell.setBackground(makeCellBg(this, color, color, 1));
             } else {
                 // 未占用：白底 + 彩色描边
                 cell.setTextColor(selectable ? color : COLOR_DISABLED_TEXT);
-                cell.setBackground(makeCellBg(COLOR_BLANK_FILL,
+                cell.setBackground(makeCellBg(this, COLOR_BLANK_FILL,
                         selectable ? color : COLOR_DISABLED_LINE, 1));
             }
 
@@ -322,14 +317,14 @@ public class MainActivity extends AppCompatActivity {
             column.setGravity(Gravity.CENTER_HORIZONTAL);
             LinearLayout.LayoutParams colParams = new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
-            colParams.setMargins(dp(3), dp(3), dp(3), dp(3));
+            colParams.setMargins(dp(this, 3), dp(this, 3), dp(this, 3), dp(this, 3));
             column.setLayoutParams(colParams);
 
             TextView cell = new TextView(this);
             cell.setGravity(Gravity.CENTER);
             cell.setTypeface(Typeface.DEFAULT_BOLD);
             cell.setTextSize(14);
-            cell.setPadding(dp(1), dp(1), dp(1), dp(1));
+            cell.setPadding(dp(this, 1), dp(this, 1), dp(this, 1), dp(this, 1));
             LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
             cell.setLayoutParams(cellParams);
@@ -343,7 +338,7 @@ public class MainActivity extends AppCompatActivity {
             number.setTextColor(COLOR_NUMBER);
             LinearLayout.LayoutParams numParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            numParams.topMargin = dp(4);
+            numParams.topMargin = dp(this, 4);
             number.setLayoutParams(numParams);
             column.addView(number);
 
@@ -534,7 +529,7 @@ public class MainActivity extends AppCompatActivity {
         if (state == STATE_UNKNOWN) {
             cell.setText(getProbabilityText());
             cell.setTextColor(getProbabilityColor());
-            cell.setBackground(makeCellBg(COLOR_BLANK_FILL, strokeColor, strokeWidth));
+            cell.setBackground(makeCellBg(this, COLOR_BLANK_FILL, strokeColor, strokeWidth));
             cell.setAlpha(locked ? 0.45f : 1.0f);
             return;
         }
@@ -546,14 +541,14 @@ public class MainActivity extends AppCompatActivity {
             // 100%：实心
             cell.setText(label);
             cell.setTextColor(Color.WHITE);
-            cell.setBackground(makeCellBg(baseColor,
+            cell.setBackground(makeCellBg(this, baseColor,
                     isCurrent ? COLOR_POINTER : baseColor, strokeWidth));
             cell.setAlpha(locked ? 0.55f : 1.0f);
         } else {
             // 50%：半透明（用 50% alpha 实现，底色仍是同一种红/蓝）
             cell.setText(label);
             cell.setTextColor(Color.WHITE);
-            cell.setBackground(makeCellBg(baseColor,
+            cell.setBackground(makeCellBg(this, baseColor,
                     isCurrent ? COLOR_POINTER : baseColor, strokeWidth));
             cell.setAlpha(0.5f);
         }
@@ -666,21 +661,5 @@ public class MainActivity extends AppCompatActivity {
 
         refreshAll();
         btnUndo.setEnabled(undoTop > 0);
-    }
-
-    // ==================== 通用工具 ====================
-
-    /** 生成"填充色 + 描边"的格子背景，未装填时只留轮廓 */
-    private GradientDrawable makeCellBg(int fillColor, int strokeColor, int strokeDp) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(fillColor);
-        drawable.setStroke(dp(strokeDp), strokeColor);
-        drawable.setCornerRadius(dp(3));
-        return drawable;
-    }
-
-    private int dp(int value) {
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        return Math.round(value * dm.density);
     }
 }
