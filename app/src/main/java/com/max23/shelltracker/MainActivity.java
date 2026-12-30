@@ -47,6 +47,8 @@ public class MainActivity extends AppCompatActivity {
     // ===== 第二层：膛内状态页 =====
     private LinearLayout gridContainer;
     private TextView tvProb;
+    /** 标题右侧的实时弹药统计：[x实,x空]剩余数量/总数 */
+    private TextView tvStat;
     private Button btnUndo, btnReload;
 
     // ===== 数据 =====
@@ -286,6 +288,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.page_state);
 
         tvProb = findViewById(R.id.tv_prob);
+        tvStat = findViewById(R.id.tv_stat);
         gridContainer = findViewById(R.id.grid_container);
         btnUndo = findViewById(R.id.btn_undo);
         btnReload = findViewById(R.id.btn_reload);
@@ -359,16 +362,16 @@ public class MainActivity extends AppCompatActivity {
     /**
      * 点击格子的总入口，按规则分派：
      *  - 锁死格（隔格）            -> 忽略
-     *  - 指针所在的未知格          -> 循环：未知 -> 空50% -> 实50% -> 空50% ...
+     *  - 指针所在的未知格          -> 循环：未知 -> 实50% -> 空50% -> 实50% ...
      *  - 指针所在的 50% 格         -> 确认击发：变 100% + 指针步进
      *  - 指针所在的 100% 格        -> 理论上不会出现，忽略
      *  - 紧邻指针前一格（可改）    -> 100% 时重置为未知；50% 时切换颜色/重置
-     *  - 指针之后的预填区          -> 50% 循环切换（未知 -> 空50% -> 实50% -> 未知）
+     *  - 指针之后的预填区          -> 50% 循环切换（未知 -> 实50% -> 空50% -> 未知）
      */
     /**
      * 统一的点击入口。
      *
-     * 全部格子共用同一套三态循环：未知 -> 空弹(蓝) -> 实弹(红) -> 未知 -> ...
+     * 全部格子共用同一套三态循环：未知 -> 实弹(红) -> 空弹(蓝) -> 未知 -> ...
      *
      * 区别只在「透明度」与「是否推进指针」：
      *   - 指针所在格：100% 实心，点击后指针自动前进到下一格
@@ -401,22 +404,20 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        // ===== 统一三态循环：未知 -> 蓝 -> 红 -> 未知 =====
+        // ===== 统一三态循环：未知 -> 红 -> 蓝 -> 未知 =====
         int target;
         if (oldState == STATE_UNKNOWN) {
-            target = STATE_EMPTY;          // 未知 -> 蓝
-        } else if (oldState == STATE_EMPTY) {
-            target = STATE_LIVE;           // 蓝 -> 红
+            target = STATE_LIVE;           // 未知 -> 红
+        } else if (oldState == STATE_LIVE) {
+            target = STATE_EMPTY;          // 红 -> 蓝
         } else {
-            target = STATE_UNKNOWN;        // 红 -> 未知
+            target = STATE_UNKNOWN;        // 蓝 -> 未知
         }
 
         // 目标类型已达上限时，跳过它继续往后走（避免超出装填配置）
         if (target != STATE_UNKNOWN && !isStateAvailable(target)) {
-            if (target == STATE_EMPTY && isStateAvailable(STATE_LIVE)) {
-                target = STATE_LIVE;
-            } else if (target == STATE_LIVE) {
-                target = STATE_UNKNOWN;
+            if (target == STATE_LIVE && isStateAvailable(STATE_EMPTY)) {
+                target = STATE_EMPTY;
             } else {
                 target = STATE_UNKNOWN;
             }
@@ -507,7 +508,25 @@ public class MainActivity extends AppCompatActivity {
             number.setTextColor(isCurrent ? COLOR_NUMBER_CURRENT : COLOR_NUMBER);
             number.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
+        updateHeaderStat();
         updateProbLine();
+    }
+
+    /**
+     * 标题右侧统计：[剩余实弹实,剩余空弹空]剩余总数/总容量。
+     * 指针之前的格子视为已击发，已击发的实弹/空弹从总数中扣除；
+     * 剩余总数 = shellCount - pointer，恒等于剩余实弹 + 剩余空弹。
+     */
+    private void updateHeaderStat() {
+        int firedLive = 0, firedEmpty = 0;
+        for (int i = 0; i < pointer; i++) {
+            if (cellStates[i] == STATE_LIVE) firedLive++;
+            else if (cellStates[i] == STATE_EMPTY) firedEmpty++;
+        }
+        int remainLive = Math.max(0, totalLive - firedLive);
+        int remainEmpty = Math.max(0, totalEmpty - firedEmpty);
+        int remain = shellCount - pointer;
+        tvStat.setText("[" + remainLive + "实," + remainEmpty + "空]" + remain + "/" + shellCount);
     }
 
     /**
