@@ -1,12 +1,21 @@
 版本号自动递增规则
 
 一、版本号文件
-路径 app/app_config.json
+两处都必须同步修改，缺一不可
+路径一 app/app_config.json
 字段 versionName 和 versionCode
+格式标准 versionCode 为浮点，如 9.0
+路径二 app/build.gradle
+字段 defaultConfig 下的 versionName 和 versionCode
+格式标准 versionCode 为整数，如 9
+注意 两处 versionCode 的 9.0 与 9 并非书写错误，而是两个文件的格式标准不同，不得互相照抄，也不得统一成同一种写法
+注意 versionName 两处取值必须完全一致，如 1.5.4
 
 二、versionCode
-当前值加 1，保持浮点格式，不得改为整数
-示例 5.0 到 6.0 到 7.0
+两处各自在当前值基础上加 1
+app/app_config.json 保持浮点格式，示例 8.0 到 9.0 到 10.0
+app/build.gradle 保持整数格式，示例 8 到 9 到 10
+两处数值必须相等，只是书写格式不同
 严格递增，永不回退，永不复用
 与 versionName 段位无关，恒为加 1
 
@@ -41,12 +50,12 @@ PATCH 修 bug、优化、清理，为默认项，末段加 1 前两段不变，�
 跳过条件 仅当我明确说出段位如走次版本时跳过，只描述需求不算
 
 六、执行顺序
-新需求 到 展示新旧版本号和版本代码 到 等我确认 到 改代码 到 写入新版本号和版本代码 到 commit 和 push 到 报告最终版本
+新需求 到 展示新旧版本号和版本代码 到 等我确认 到 改代码 到 写入两处新版本号和版本代码 到 commit 和 push 到 报告最终版本
 
 七、约束
 每次任务只递增一次
 未实质改代码则不动版本号，不触发询问
-不改动 app_config.json 其他字段
+不改动 app_config.json 其他字段，也不改动 build.gradle 其他配置
 完成后报告 旧版本 到 新版本，版本号和版本代码都要写明
 
 八、变更明细
