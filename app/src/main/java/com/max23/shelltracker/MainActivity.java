@@ -471,26 +471,16 @@ public class MainActivity extends AppCompatActivity {
         pointer = shellCount;
     }
 
-    /** 选一个可用的类型（优先 preferred），返回 -1 表示两种都满 */
-    private int pickAvailableType(int preferred) {
-        if (isStateAvailable(preferred)) return preferred;
-        int other = (preferred == STATE_EMPTY) ? STATE_LIVE : STATE_EMPTY;
-        if (isStateAvailable(other)) return other;
-        return preferred;
-    }
-
-    /** 在「除 except 之外的另一种颜色 / 未知」中挑一个 */
-    private int pickAvailableTypeExcept(int except) {
-        int other = (except == STATE_EMPTY) ? STATE_LIVE : STATE_EMPTY;
-        if (isStateAvailable(other)) return other;
-        return -1;
-    }
-
+    /**
+     * 该类型是否还有名额。
+     * 实弹与空弹一律按「已标记的格子数」统计，包含 50% 预填格；
+     * 若只统计已确认的格子，预填就会绕过名额限制，
+     * 出现实弹数超过装填配置、右上角统计对不上的问题。
+     */
     private boolean isStateAvailable(int target) {
         if (target == STATE_UNKNOWN) return true;
         if (target == STATE_LIVE) {
-            return countTypeAndConfirmed(STATE_LIVE, true) < totalLive
-                    || countType(STATE_LIVE) < totalLive;
+            return countType(STATE_LIVE) < totalLive;
         }
         return countType(STATE_EMPTY) < totalEmpty;
     }
@@ -643,15 +633,6 @@ public class MainActivity extends AppCompatActivity {
         int count = 0;
         for (int s : cellStates) {
             if (s == state) count++;
-        }
-        return count;
-    }
-
-    /** 统计某类型且已确认的格子数 */
-    private int countTypeAndConfirmed(int state, boolean confirmed) {
-        int count = 0;
-        for (int i = 0; i < cellStates.length; i++) {
-            if (cellStates[i] == state && cellConfirmed[i] == confirmed) count++;
         }
         return count;
     }
