@@ -108,7 +108,7 @@ sdk.dir=/path/to/Android/Sdk
 
 ## 📋 版本
 
-当前版本 **1.5**（正式版）。完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本 **1.6.0**。完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 📄 许可证
 
